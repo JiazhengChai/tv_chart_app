@@ -16,9 +16,12 @@ React + TypeScript single-page app that embeds [TradingView Lightweight Charts](
 - **Real-time Streaming**: WebSocket support for live price updates
 - **Multi-chart Workspace**: Independent symbol and resolution controls per chart
 - **Indicator Engine**: Configurable indicators (SMA example included)
+- **🤖 ML Predictions**: Python sklearn integration for machine learning predictions on charts
 - **Beginner-Friendly**: Heavily commented code with learning resources
 
 ## Getting Started
+
+### JavaScript/TypeScript Setup
 
 ```bash
 # Install dependencies
@@ -29,6 +32,20 @@ npm run dev
 ```
 
 The app will open at `http://localhost:5173`
+
+### Python Setup (for ML Predictions)
+
+```bash
+# Create and activate virtual environment
+python3 -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install Python dependencies
+pip install -r requirements.txt
+
+# Run the prediction server
+python server/predictionServer.py
+```
 
 ### Choose Your Data Source
 
@@ -75,6 +92,7 @@ See **[QUICK_START.md](./QUICK_START.md)** for detailed instructions!
 
 ## 📚 Documentation
 
+- **[PYTHON_SKLEARN_GUIDE.md](./PYTHON_SKLEARN_GUIDE.md)** - **NEW!** ML predictions with sklearn
 - **[QUICK_START.md](./QUICK_START.md)** - Complete setup guide for all data sources
 - **[JAVASCRIPT_BASICS.md](./JAVASCRIPT_BASICS.md)** - JavaScript concepts explained
 - **[STREAMING_DATA_TUTORIAL.md](./STREAMING_DATA_TUTORIAL.md)** - How data streaming works
@@ -85,22 +103,26 @@ See **[QUICK_START.md](./QUICK_START.md)** for detailed instructions!
 ```
 src/
 ├── components/
-│   └── ChartPanel.tsx          # Chart component with indicators
+│   ├── ChartPanel.tsx          # Chart component with indicators
+│   └── PredictionExample.tsx   # ML prediction UI example (NEW!)
 ├── services/
-│   ├── bybitDataFeed.ts        # Bybit API integration (NEW!)
-│   ├── localDataFeed.ts        # Local file support (NEW!)
+│   ├── bybitDataFeed.ts        # Bybit API integration
+│   ├── localDataFeed.ts        # Local file support
 │   ├── mockDataFeed.ts         # Mock data generator
 │   ├── dataFeed.ts             # Custom HTTP/WS feed
 │   ├── dataFeedFactory.ts      # Switches between feeds
+│   ├── predictionService.ts    # Python ML bridge (NEW!)
 │   └── config.ts               # Configuration
 ├── indicators/
 │   ├── sma.ts                  # Simple Moving Average
+│   ├── mlPrediction.ts         # ML Prediction indicator (NEW!)
 │   └── registry.ts             # Indicator registry
 └── types/
     └── trading.ts              # TypeScript interfaces
 
 server/
-└── mockServer.js               # Optional mock backend
+├── mockServer.js               # Optional mock backend
+└── predictionServer.py         # Python sklearn ML server (NEW!)
 
 public/data/                     # Your local data files (NEW!)
 └── BTCUSD.json                 # Example data file
@@ -257,6 +279,7 @@ See **[QUICK_START.md](./QUICK_START.md)** for more troubleshooting help!
 ## Next Steps
 
 - ✅ **Stream real data**: Follow [QUICK_START.md](./QUICK_START.md)
+- ✅ **ML Predictions**: See [PYTHON_SKLEARN_GUIDE.md](./PYTHON_SKLEARN_GUIDE.md) for sklearn integration
 - ✅ **Learn JavaScript**: Read [JAVASCRIPT_BASICS.md](./JAVASCRIPT_BASICS.md)
 - ✅ **Add more indicators**: Extend the indicator registry
 - ✅ **Create custom feeds**: Copy and modify existing feeds
