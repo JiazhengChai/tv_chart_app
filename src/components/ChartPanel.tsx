@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { ColorType, createChart, CandlestickSeries, LineSeries } from 'lightweight-charts'
-import type { IChartApi, ISeriesApi } from 'lightweight-charts'
+import type { IChartApi, ISeriesApi, LineSeriesPartialOptions } from 'lightweight-charts'
 import type { Candle, DataFeed, Resolution } from '../types/trading'
 import { resolutionToSeconds } from '../utils/resolution'
 import type { IndicatorInstance } from '../indicators/types'
@@ -229,7 +229,7 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
         lineWidth: 2,
       }
 
-      const series = chart.addSeries(LineSeries, lineOptions as any)
+      const series = chart.addSeries(LineSeries, lineOptions as LineSeriesPartialOptions)
       indicatorSeriesRef.current.set(instance.id, series)
     })
   }, [indicatorInstances])
