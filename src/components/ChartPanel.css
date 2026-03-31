@@ -156,3 +156,29 @@
 .chart-panel__error {
   color: #f87171;
 }
+
+.chart-panel__price {
+  font-weight: 600;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-panel__price--up {
+  color: #26a69a;
+}
+
+.chart-panel__price--down {
+  color: #ef5350;
+}
+
+.chart-panel__price-change {
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+
+.chart-panel__volume-label {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: rgba(230, 237, 245, 0.5);
+  margin-left: 0.4rem;
+}
