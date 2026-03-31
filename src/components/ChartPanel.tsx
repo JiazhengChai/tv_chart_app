@@ -194,7 +194,13 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
     if (!candleSeriesRef.current) {
       return
     }
-    candleSeriesRef.current.setData(candles)
+    // Sort candles in ascending order by time and remove duplicates
+    const sortedCandles = [...candles].sort((a, b) => a.time - b.time)
+    const uniqueCandles = sortedCandles.filter((candle, index, array) => {
+      // Keep the last occurrence of each unique time
+      return index === array.length - 1 || candle.time !== array[index + 1].time
+    })
+    candleSeriesRef.current.setData(uniqueCandles)
   }, [candles])
 
   useEffect(() => {
@@ -235,7 +241,13 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
         return
       }
       const data = instance.definition.calculate(candles, instance.options)
-      series.setData(data)
+      // Sort indicator data in ascending order by time and remove duplicates
+      const sortedData = [...data].sort((a, b) => (a.time as number) - (b.time as number))
+      const uniqueData = sortedData.filter((item, index, array) => {
+        // Keep the last occurrence of each unique time
+        return index === array.length - 1 || item.time !== array[index + 1].time
+      })
+      series.setData(uniqueData)
     })
   }, [candles, indicatorInstances])
 
