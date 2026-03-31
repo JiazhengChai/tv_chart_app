@@ -1,5 +1,12 @@
-const DEFAULT_HTTP_URL = 'http://localhost:4000/api'
-const DEFAULT_WS_URL = 'ws://localhost:4000/stream'
+// Default to relative paths so the Vite dev-server proxy handles routing to the
+// backend.  In production, set the full URLs via VITE_API_BASE_URL /
+// VITE_WS_BASE_URL environment variables.
+const DEFAULT_HTTP_URL = '/api'
+const DEFAULT_WS_URL = (() => {
+  if (typeof window === 'undefined') return 'ws://localhost:5173/stream'
+  const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  return `${wsProtocol}://${window.location.host}/stream`
+})()
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? DEFAULT_HTTP_URL
 export const WS_BASE_URL = import.meta.env.VITE_WS_BASE_URL ?? DEFAULT_WS_URL

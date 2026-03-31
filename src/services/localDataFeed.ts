@@ -93,17 +93,6 @@ const loadLocalCSV = async (symbol: string): Promise<Candle[]> => {
 }
 
 /**
- * Filter candles by time range
- */
-const filterByTimeRange = (
-  candles: Candle[],
-  from: number,
-  to: number
-): Candle[] => {
-  return candles.filter(c => c.time >= from && c.time <= to)
-}
-
-/**
  * Downsample candles to a different resolution
  * Example: Convert 1-minute candles to 5-minute candles
  */
@@ -157,90 +146,117 @@ const aggregateCandles = (candles: Candle[], time: UTCTimestamp): Candle => {
 
 /**
  * Local Data Feed Implementation
- * 
- * This caches loaded data and simulates real-time updates by
- * replaying historical data at a faster speed.
+ *
+ * Loads candle data from public/data/{SYMBOL}.json (or .csv) and caches it.
+ * Both fetchHistory and subscribeRealtime share a single in-flight load promise
+ * so the data is only fetched once regardless of which method is called first.
+ *
+ * After all historical candles have been delivered, subscribeRealtime continues
+ * generating synthetic ticks based on the last known price so the chart keeps
+ * updating in real time.
  */
 export class LocalDataFeed implements DataFeed {
+  /** Resampled candle cache keyed by "${symbol}-${resolution}" */
   private cache: Map<string, Candle[]> = new Map()
-  
+
+  /** In-flight base-data promises keyed by symbol (prevents duplicate fetches) */
+  private loadPromises: Map<string, Promise<Candle[]>> = new Map()
+
   /**
-   * Load historical data from local files
+   * Load raw candles for a symbol (once) then resample + cache per resolution.
+   * Returns the full candle array – no time-range filtering so data from any
+   * date is always visible in the chart.
+   */
+  private async getCandles(symbol: string, resolution: Resolution): Promise<Candle[]> {
+    const cacheKey = `${symbol}-${resolution}`
+    const cached = this.cache.get(cacheKey)
+    if (cached) return cached
+
+    // Kick off (or reuse) a single in-flight load for the raw data
+    if (!this.loadPromises.has(symbol)) {
+      const load = async (): Promise<Candle[]> => {
+        let base = await loadLocalJSON(symbol)
+        if (base.length === 0) base = await loadLocalCSV(symbol)
+        return base
+      }
+      this.loadPromises.set(symbol, load())
+    }
+
+    const baseCandles = await this.loadPromises.get(symbol)!
+    if (baseCandles.length === 0) return []
+
+    const resampled = resampleCandles(baseCandles, resolution)
+    this.cache.set(cacheKey, resampled)
+    console.log(`[Local] Cached ${resampled.length} candles for ${symbol} @ ${resolution}`)
+    return resampled
+  }
+
+  /**
+   * Load historical data from local files.
+   * Returns all available candles (no time-range filter); the chart will
+   * render whatever period the data covers.
    */
   async fetchHistory(request: HistoryRequest): Promise<Candle[]> {
-    const { symbol, resolution, from, to } = request
-    const cacheKey = `${symbol}-${resolution}`
-    
-    console.log('[Local] Fetching history:', request)
-    
-    // Check cache first
-    let allCandles = this.cache.get(cacheKey)
-    
-    if (!allCandles) {
-      // Try to load from JSON first, fallback to CSV
-      allCandles = await loadLocalJSON(symbol)
-      
-      if (allCandles.length === 0) {
-        allCandles = await loadLocalCSV(symbol)
-      }
-      
-      // If we have data, resample if needed and cache it
-      if (allCandles.length > 0) {
-        // Assume loaded data is in base resolution (e.g., 1 minute)
-        // Resample to target resolution if different
-        const resampledCandles = resampleCandles(allCandles, resolution)
-        this.cache.set(cacheKey, resampledCandles)
-        allCandles = resampledCandles
-      }
-    }
-    
-    // Filter by time range
-    const candles = filterByTimeRange(allCandles, from, to)
+    const { symbol, resolution } = request
+    console.log('[Local] Fetching history for', symbol, resolution)
+    const candles = await this.getCandles(symbol, resolution)
     console.log(`[Local] Returning ${candles.length} candles`)
-    
     return candles
   }
 
   /**
-   * Simulate real-time updates
-   * 
-   * This replays historical data as if it's happening live.
-   * Useful for testing and backtesting.
+   * Simulate real-time updates.
+   *
+   * Waits for the candle data to load (reusing the same promise as
+   * fetchHistory), then generates synthetic ticks from the last known
+   * close price at a one-second interval so the chart stays "live".
    */
   subscribeRealtime(subscription: RealtimeSubscription): () => void {
     const { symbol, resolution, onRealtime } = subscription
-    const cacheKey = `${symbol}-${resolution}`
-    
-    console.log('[Local] Starting simulated real-time stream')
-    
-    // Get cached candles
-    const candles = this.cache.get(cacheKey) || []
-    if (candles.length === 0) {
-      console.warn('[Local] No cached data for real-time simulation')
-      return () => {}
-    }
-    
-    // Start from the last candle and simulate updates
-    let currentIndex = Math.max(0, candles.length - 50) // Start 50 candles from the end
-    const intervalMs = 1000 // Update every second for demo purposes
-    
-    const intervalId = setInterval(() => {
-      if (currentIndex < candles.length) {
-        const candle = candles[currentIndex]
-        console.log('[Local] Simulated update:', candle)
-        onRealtime(candle)
-        currentIndex++
-      } else {
-        // Reached end of data - you could loop back or stop
-        console.log('[Local] Reached end of local data')
-        clearInterval(intervalId)
-      }
-    }, intervalMs)
-    
-    // Cleanup function
+    const step = resolutionToSeconds(resolution)
+    let stopped = false
+    let intervalId: ReturnType<typeof setInterval> | null = null
+
+    this.getCandles(symbol, resolution)
+      .then((candles) => {
+        if (stopped) return
+
+        const last = candles[candles.length - 1]
+        let lastClose = last ? last.close : 100
+        let lastTime = last ? (last.time as number) : Math.floor(Date.now() / 1000)
+
+        intervalId = setInterval(() => {
+          if (stopped) {
+            clearInterval(intervalId!)
+            return
+          }
+
+          // Generate a synthetic tick continuing from the last known price
+          lastTime += step
+          const drift = (Math.random() - 0.5) * lastClose * 0.003
+          const open = lastClose
+          const close = Math.max(0.01, open + drift)
+          const high = Math.max(open, close) + Math.abs(drift) * 0.4
+          const low = Math.min(open, close) - Math.abs(drift) * 0.4
+          const candle: Candle = {
+            time: lastTime as UTCTimestamp,
+            open,
+            high,
+            low,
+            close,
+            volume: Math.random() * 200 + 50,
+          }
+          lastClose = close
+          onRealtime(candle)
+        }, 1500)
+      })
+      .catch(() => {
+        // If loading fails, real-time simply stays silent
+      })
+
     return () => {
-      console.log('[Local] Stopping simulated stream')
-      clearInterval(intervalId)
+      stopped = true
+      if (intervalId) clearInterval(intervalId)
     }
   }
 }

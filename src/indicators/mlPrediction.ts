@@ -33,7 +33,7 @@ export const mlPrediction: IndicatorDefinition<MlPredictionOptions> = {
     lineWidth: 2,
     lineStyle: 2, // Dashed line to distinguish from actual price
   }),
-  calculate: (_candles, _options) => {
+  calculate: () => {
     // Return cached predictions
     // These must be updated externally using updateMlPredictionCache()
     return cachedPredictions

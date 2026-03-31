@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { ChartPanel, type ChartConfig } from './components/ChartPanel'
 import { getDataFeed } from './services/dataFeedFactory'
-import { USE_MOCK_DATA } from './services/config'
+import { USE_MOCK_DATA, DATA_FEED_TYPE } from './services/config'
 import './App.css'
 
 const initialCharts: ChartConfig[] = [
-  { id: 'chart-1', symbol: 'AAPL', resolution: '15' },
-  { id: 'chart-2', symbol: 'BTCUSD', resolution: '5' },
+  { id: 'chart-1', symbol: 'BTCUSD', resolution: '15' },
+  { id: 'chart-2', symbol: 'AAPL', resolution: '5' },
 ]
+
+const feedLabel = USE_MOCK_DATA ? 'Mock data' : DATA_FEED_TYPE
 
 function App() {
   const [charts, setCharts] = useState<ChartConfig[]>(initialCharts)
@@ -41,7 +43,7 @@ function App() {
         <div className="app__intro">
           <h1>Trading Dashboard</h1>
           <p>Stream custom symbols, overlay custom indicators, and manage multiple charts in real time.</p>
-          <span className="app__mode">Data mode: {USE_MOCK_DATA ? 'Mock data service' : 'External API'}</span>
+          <span className="app__mode">Data feed: {feedLabel}</span>
         </div>
         <button type="button" className="app__add-chart" onClick={addChart}>
           Add Chart

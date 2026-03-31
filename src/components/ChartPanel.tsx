@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { ColorType, createChart, CandlestickSeries, LineSeries } from 'lightweight-charts'
-import type { IChartApi, ISeriesApi } from 'lightweight-charts'
+import { ColorType, createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
+import type { IChartApi, ISeriesApi, LineSeriesPartialOptions } from 'lightweight-charts'
 import type { Candle, DataFeed, Resolution } from '../types/trading'
 import { resolutionToSeconds } from '../utils/resolution'
 import type { IndicatorInstance } from '../indicators/types'
@@ -10,6 +10,11 @@ import { simpleMovingAverage } from '../indicators/sma'
 import './ChartPanel.css'
 
 const DEFAULT_HISTORY_CANDLES = 300
+
+/** Volume histogram occupies the bottom 20% of the chart */
+const VOLUME_SCALE_TOP_MARGIN = 0.8
+const VOLUME_BAR_BULLISH = 'rgba(38,166,154,0.3)'
+const VOLUME_BAR_BEARISH = 'rgba(239,83,80,0.3)'
 
 export interface ChartConfig {
   id: string
@@ -25,6 +30,15 @@ export interface ChartPanelProps {
 }
 
 const resolutionOptions: Resolution[] = ['1', '5', '15', '60', '240', 'D']
+
+const resolutionLabels: Record<Resolution, string> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '60': '1h',
+  '240': '4h',
+  'D': '1D',
+}
 
 const ensureUppercaseSymbol = (symbol: string) => symbol.trim().toUpperCase()
 
@@ -45,6 +59,7 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
   const containerRef = useRef<HTMLDivElement | null>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
   const indicatorSeriesRef = useRef<Map<string, ISeriesApi<'Line'>>>(new Map())
 
   const [candles, setCandles] = useState<Candle[]>([])
@@ -98,8 +113,18 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
 
     const candleSeries = chart.addSeries(CandlestickSeries, candlestickOptions)
 
+    const volumeSeries = chart.addSeries(HistogramSeries, {
+      priceFormat: { type: 'volume' },
+      priceScaleId: 'volume',
+    })
+
+    chart.priceScale('volume').applyOptions({
+      scaleMargins: { top: VOLUME_SCALE_TOP_MARGIN, bottom: 0 },
+    })
+
     chartRef.current = chart
     candleSeriesRef.current = candleSeries
+    volumeSeriesRef.current = volumeSeries
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0]
@@ -123,6 +148,7 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
       chart.remove()
       chartRef.current = null
       candleSeriesRef.current = null
+      volumeSeriesRef.current = null
     }
   }, [])
 
@@ -194,7 +220,23 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
     if (!candleSeriesRef.current) {
       return
     }
-    candleSeriesRef.current.setData(candles)
+    // Sort candles in ascending order by time and remove duplicates
+    const sortedCandles = [...candles].sort((a, b) => a.time - b.time)
+    const uniqueCandles = sortedCandles.filter((candle, index, array) => {
+      // Keep the last occurrence of each unique time
+      return index === array.length - 1 || candle.time !== array[index + 1].time
+    })
+    candleSeriesRef.current.setData(uniqueCandles)
+
+    // Update volume histogram
+    if (volumeSeriesRef.current) {
+      const volumeData = uniqueCandles.map((candle) => ({
+        time: candle.time,
+        value: candle.volume,
+        color: candle.close >= candle.open ? VOLUME_BAR_BULLISH : VOLUME_BAR_BEARISH,
+      }))
+      volumeSeriesRef.current.setData(volumeData)
+    }
   }, [candles])
 
   useEffect(() => {
@@ -223,7 +265,7 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
         lineWidth: 2,
       }
 
-      const series = chart.addSeries(LineSeries, lineOptions as any)
+      const series = chart.addSeries(LineSeries, lineOptions as LineSeriesPartialOptions)
       indicatorSeriesRef.current.set(instance.id, series)
     })
   }, [indicatorInstances])
@@ -235,7 +277,13 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
         return
       }
       const data = instance.definition.calculate(candles, instance.options)
-      series.setData(data)
+      // Sort indicator data in ascending order by time and remove duplicates
+      const sortedData = [...data].sort((a, b) => (a.time as number) - (b.time as number))
+      const uniqueData = sortedData.filter((item, index, array) => {
+        // Keep the last occurrence of each unique time
+        return index === array.length - 1 || item.time !== array[index + 1].time
+      })
+      series.setData(uniqueData)
     })
   }, [candles, indicatorInstances])
 
@@ -316,7 +364,7 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
           >
             {resolutionOptions.map((resolution) => (
               <option key={resolution} value={resolution}>
-                {resolution}
+                {resolutionLabels[resolution]}
               </option>
             ))}
           </select>
@@ -366,6 +414,24 @@ export const ChartPanel = ({ config, dataFeed, onConfigChange, onRemove }: Chart
       <footer className="chart-panel__footer">
         {isLoading && <span>Loading data…</span>}
         {error && <span className="chart-panel__error">{error}</span>}
+        {!isLoading && !error && candles.length > 0 && (() => {
+          const last = candles[candles.length - 1]
+          const prev = candles.length > 1 ? candles[candles.length - 2] : last
+          const change = last.close - prev.close
+          const pct = prev.close !== 0 ? (change / prev.close) * 100 : 0
+          const isUp = change >= 0
+          return (
+            <span className={`chart-panel__price ${isUp ? 'chart-panel__price--up' : 'chart-panel__price--down'}`}>
+              {last.close.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {' '}
+              <span className="chart-panel__price-change">
+                {isUp ? '+' : ''}{change.toFixed(2)} ({isUp ? '+' : ''}{pct.toFixed(2)}%)
+              </span>
+              {' '}
+              <span className="chart-panel__volume-label">Vol: {last.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span>
+            </span>
+          )
+        })()}
         {!isLoading && !error && indicatorInstances.length > 0 && (
           <ul className="chart-panel__indicator-list">
             {indicatorInstances.map((indicator) => (
